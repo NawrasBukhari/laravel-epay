@@ -1,0 +1,60 @@
+# Dependencies
+/vendor/
+/node_modules/
+
+# IDE
+/.idea/
+/.vscode/
+/.fleet/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Testing
+/.phpunit.cache/
+/phpunit.xml.bak
+/test-results.xml
+/test-output.txt
+/final-test-results.txt
+/coverage/
+/.phpunit.result.cache
+
+# Laravel
+/storage/*.key
+/.env
+/.env.backup
+/.env.production
+/.env.testing
+/bootstrap/cache/*
+!/bootstrap/cache/.gitignore
+
+# Composer
+/composer.lock
+/vendor/
+
+# Logs
+*.log
+/storage/logs/*
+!/storage/logs/.gitignore
+
+# OS
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Build
+/build/
+/dist/
+
+# Temporary files
+*.tmp
+*.temp
+*.cache
+
+# Keep only README.md files
+!README.md
+!README_RU.md
+!README_KK.md
+DEVELOPMENT.md
+tests/TEST_RESULTS.md
