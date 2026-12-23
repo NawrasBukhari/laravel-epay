@@ -15,6 +15,7 @@ use NawrasBukhari\Epay\Services\PaymentService;
 use NawrasBukhari\Epay\Services\TokenService;
 use NawrasBukhari\Epay\Tests\TestCase;
 use Mockery;
+use PHPUnit\Framework\Attributes\Test;
 
 class PaymentServiceTest extends TestCase
 {
@@ -35,15 +36,15 @@ class PaymentServiceTest extends TestCase
         $this->paymentService = new PaymentService($this->tokenService);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_create_invoice_link()
     {
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'id' => 'test-invoice-id',
                 'invoice_id' => '123456',
                 'amount' => 100,
-                'invoice_url' => 'https://testepay.homebank.kz/pay/123456',
+                'invoice_url' => 'https://test-epay-api.epayment.kz/pay/123456',
                 'status' => 'ACTIVE',
             ], 200),
         ]);
@@ -66,7 +67,7 @@ class PaymentServiceTest extends TestCase
         $this->assertEquals('ACTIVE', $invoice['status']);
     }
 
-    /** @test */
+    #[Test]
     public function it_stores_invoice_in_database_when_enabled()
     {
         config(['epay.store_invoices' => true]);
@@ -83,7 +84,7 @@ class PaymentServiceTest extends TestCase
             ->andReturn($queryBuilder);
 
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'id' => 'test-invoice-id',
                 'invoice_id' => '123456',
                 'amount' => 100,
@@ -102,14 +103,17 @@ class PaymentServiceTest extends TestCase
             language: Language::RUSSIAN,
         );
 
-        $this->paymentService->createInvoiceLink($request);
+        // Built here, because a service keeps the configuration it was created with.
+        $service = new PaymentService(new \NawrasBukhari\Epay\Services\TokenService());
+
+        $this->assertSame('123456', $service->createInvoiceLink($request)['invoice_id']);
     }
 
-    /** @test */
+    #[Test]
     public function it_throws_exception_on_invoice_creation_failure()
     {
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'error' => 'Invalid request',
             ], 400),
         ]);
@@ -129,7 +133,7 @@ class PaymentServiceTest extends TestCase
         $this->paymentService->createInvoiceLink($request);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_check_invoice_link_status()
     {
         $this->tokenService->shouldReceive('getPasswordToken')
@@ -140,7 +144,7 @@ class PaymentServiceTest extends TestCase
             ]);
 
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'TotalCount' => 1,
                 'Records' => [[
                     'id' => 'invoice-link-id',
@@ -157,7 +161,7 @@ class PaymentServiceTest extends TestCase
         $this->assertEquals('CHARGED', $status['status']);
     }
 
-    /** @test */
+    #[Test]
     public function it_throws_exception_when_invoice_not_found()
     {
         $this->tokenService->shouldReceive('getPasswordToken')
@@ -168,7 +172,7 @@ class PaymentServiceTest extends TestCase
             ]);
 
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'TotalCount' => 0,
                 'Records' => [],
             ], 200),
@@ -179,7 +183,7 @@ class PaymentServiceTest extends TestCase
         $this->paymentService->checkInvoiceLinkStatus('123456');
     }
 
-    /** @test */
+    #[Test]
     public function it_can_deactivate_invoice_link()
     {
         $this->tokenService->shouldReceive('getPasswordToken')
@@ -190,7 +194,7 @@ class PaymentServiceTest extends TestCase
             ]);
 
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([], 200),
+            'test-epay-api.epayment.kz/*' => Http::response([], 200),
         ]);
 
         $result = $this->paymentService->deactivateInvoiceLink('invoice-link-id');
@@ -198,7 +202,7 @@ class PaymentServiceTest extends TestCase
         $this->assertTrue($result);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_widget_token()
     {
         // Create a new token service mock for this test
@@ -228,7 +232,7 @@ class PaymentServiceTest extends TestCase
         $this->assertEquals('widget-token', $token['access_token']);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_check_transaction_status()
     {
         $this->tokenService->shouldReceive('getToken')
@@ -241,7 +245,7 @@ class PaymentServiceTest extends TestCase
             ]);
 
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'resultCode' => '100',
                 'resultMessage' => 'SUCCESS',
                 'transaction' => [
@@ -261,7 +265,7 @@ class PaymentServiceTest extends TestCase
         $this->assertArrayHasKey('transaction', $status);
     }
 
-    /** @test */
+    #[Test]
     public function it_throws_exception_on_transaction_status_error()
     {
         $this->tokenService->shouldReceive('getToken')
@@ -271,7 +275,7 @@ class PaymentServiceTest extends TestCase
             ]);
 
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'resultCode' => '101',
                 'resultMessage' => 'REJECT',
             ], 200),
@@ -281,12 +285,12 @@ class PaymentServiceTest extends TestCase
         $this->paymentService->checkTransactionStatus('123456');
     }
 
-    /** @test */
+    #[Test]
     public function it_normalizes_payment_status()
     {
-        // Test CHARGED status
+        // What the bank really sends for a completed payment
         $status1 = $this->paymentService->normalizeStatus([
-            'status' => 'CHARGED',
+            'statusName' => 'CHARGE',
         ]);
         $this->assertEquals(PaymentStatus::PAID, $status1);
 
@@ -308,11 +312,11 @@ class PaymentServiceTest extends TestCase
         ]);
         $this->assertEquals(PaymentStatus::REFUNDED, $status4);
 
-        // Test reasonCode
+        // reasonCode alone proves nothing
         $status5 = $this->paymentService->normalizeStatus([
             'reasonCode' => '00',
         ]);
-        $this->assertEquals(PaymentStatus::PAID, $status5);
+        $this->assertEquals(PaymentStatus::PENDING, $status5);
 
         // Test CANCELED
         $status6 = $this->paymentService->normalizeStatus([
@@ -325,7 +329,7 @@ class PaymentServiceTest extends TestCase
         $this->assertEquals(PaymentStatus::PENDING, $status7);
     }
 
-    /** @test */
+    #[Test]
     public function it_uses_production_api_url_in_prod_environment()
     {
         $this->app['config']->set('epay.env', 'prod');

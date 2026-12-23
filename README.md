@@ -1,30 +1,26 @@
 # Laravel ePay Package
 
-[![Latest Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://packagist.org/packages/nawrasbukhari/laravel-epay)
-[![Laravel](https://img.shields.io/badge/Laravel-10.x%20%7C%2011.x%20%7C%2012.x-red.svg)](https://laravel.com)
-[![PHP](https://img.shields.io/badge/PHP-8.1%2B-blue.svg)](https://php.net)
-[![Tests](https://img.shields.io/badge/tests-100%25%20passing-brightgreen.svg)](https://github.com/nawrasbukhari/laravel-epay)
+[![Packagist](https://img.shields.io/packagist/v/nawrasbukhari/laravel-epay)](https://packagist.org/packages/nawrasbukhari/laravel-epay)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A comprehensive, production-ready Laravel package for integrating [ePayment.kz](https://epayment.kz) payment gateway into your Laravel applications. Built with strict typing, enums, and 100% test coverage.
+[English](README.md) | [Русский](README_RU.md) | [Қазақша](README_KK.md)
+
+Accept payments through Halyk Bank's ePay ([epayment.kz](https://epayment.kz)) in Laravel. Every payment notification is confirmed with the bank before your application hears about it.
+
+> **Using version 1?** Upgrade now. Version 1 accepted payment notifications without checking them, so anyone could mark an order as paid. See [Upgrading from 1.x](#upgrading-from-1x).
 
 ## Features
 
-- ✅ **OAuth2 Token Management** - Automatic token retrieval, caching, and refresh
-- ✅ **Invoice Link API** - Create payment links via API with full type safety
-- ✅ **Payment Widget** - JavaScript widget integration with event handling
-- ✅ **Transaction Status** - Real-time payment status checking
-- ✅ **Callback Handling** - Secure webhook processing with signature validation
-- ✅ **Laravel Events** - Event-driven architecture for payment callbacks
-- ✅ **Blade Components** - Ready-to-use payment buttons
-- ✅ **Type Safety** - Strict types and PHP 8.1+ enums throughout
-- ✅ **Test & Prod Environments** - Easy environment switching
-- ✅ **Comprehensive Tests** - 100% test coverage with 56+ tests
-- ✅ **PSR-12 Compliant** - Clean, maintainable, production-ready code
+- **Confirmed payments**: a notification only says which invoice to look up; the status and amount come from the bank
+- **Payment links** through the bank's Invoice Link API
+- **Pay button**: a Blade component that opens the bank's payment widget
+- **Laravel events** for paid, failed, pending and refunded payments
+- **Test and production** environments, with cached access tokens
 
 ## Requirements
 
 - PHP ^8.1
-- Laravel ^10.0 | ^11.0 | ^12.0
+- Laravel 10, 11, 12, 13
 - Composer
 
 ## Installation
@@ -115,35 +111,35 @@ return redirect($invoice['invoice_url']);
 />
 ```
 
+Publish the script once with `php artisan vendor:publish --tag=epay-assets`, and put `@stack('scripts')` before `</body>` in your layout.
+
 ### Handle Payment Callbacks
+
+Listen for the event and compare it with your own order. The amount check matters: the pay button runs in the customer's browser, so a customer can change the amount before paying.
 
 ```php
 use NawrasBukhari\Epay\Events\EpayPaymentSucceeded;
-use NawrasBukhari\Epay\Events\EpayPaymentFailed;
 
-// In your EventServiceProvider or dedicated listener
-Event::listen(EpayPaymentSucceeded::class, function ($event) {
-    $paymentData = $event->paymentData;
-    
-    // Update order status
-    Order::where('invoice_id', $paymentData['invoiceId'])
-        ->update(['status' => 'paid']);
-    
-    // Send confirmation email
-    Mail::to($paymentData['email'] ?? null)
-        ->send(new PaymentConfirmation($paymentData));
-});
+Event::listen(EpayPaymentSucceeded::class, function (EpayPaymentSucceeded $event) {
+    $payment = $event->paymentData;
 
-Event::listen(EpayPaymentFailed::class, function ($event) {
-    $paymentData = $event->paymentData;
-    
-    // Log failure
-    Log::warning('Payment failed', $paymentData);
-    
-    // Notify user
-    // ...
+    $order = Order::where('invoice_id', $payment['invoiceId'])
+        ->where('status', '!=', 'paid')
+        ->first();
+
+    if (! $order || (float) $order->total !== (float) $payment['amount'] || $payment['currency'] !== 'KZT') {
+        Log::warning('Payment does not match an open order', ['invoice' => $payment['invoiceId']]);
+
+        return;
+    }
+
+    $order->update(['status' => 'paid']);
 });
 ```
+
+The bank can send the same notification more than once, so make sure handling it twice does no harm.
+
+If the bank cannot be reached, no event is sent and the callback answers `503`. To be safe, check orders that stay unpaid with `checkTransactionStatus()` from a scheduled task.
 
 ## API Reference
 
@@ -279,24 +275,32 @@ $request = new WidgetRequest(
 
 ## Routes
 
-The package automatically registers the following routes:
+Always registered:
 
-- `POST /epay/callback` - Webhook endpoint (CSRF disabled)
-- `GET /epay/success` - Success redirect page
-- `GET /epay/failure` - Failure redirect page
-- `POST /epay/api/invoice` - Create invoice link
-- `GET /epay/api/invoice/status` - Check invoice status
-- `GET /epay/api/transaction/status` - Check transaction status
-- `POST /epay/api/widget/config` - Get widget configuration
+- `POST /epay/callback`: notifications from the bank
+- `GET /epay/success` and `GET /epay/failure`: pages for the customer. They prove nothing about the payment.
+- `POST /epay/api/widget/config`: used by the pay button
+
+These create invoices and return customers' names, phones and emails, so they exist only after you say who may use them in `config/epay.php`:
+
+- `POST /epay/api/invoice`
+- `GET /epay/api/invoice/status`
+- `GET /epay/api/transaction/status`
+
+```php
+'api_middleware' => ['web', 'auth', 'can:manage-payments'],
+```
 
 ## Events
 
-The package dispatches the following Laravel events:
+| Event | When the bank says |
+| --- | --- |
+| `EpayPaymentSucceeded` | `CHARGE`: the money was taken |
+| `EpayPaymentPending` | `AUTH`: the money is held and you still have to capture it. Also any status this package does not know. |
+| `EpayPaymentFailed` | The payment was rejected or cancelled, or does not exist |
+| `EpayPaymentRefunded` | `REFUND` |
 
-- `EpayPaymentSucceeded` - Payment completed successfully
-- `EpayPaymentFailed` - Payment failed
-- `EpayPaymentPending` - Payment is pending
-- `EpayPaymentRefunded` - Payment was refunded
+`$event->paymentData` is the bank's transaction, plus `invoiceId`.
 
 ## Test Credentials
 
@@ -322,29 +326,24 @@ For testing, use these credentials from ePayment.kz:
 
 ## Testing
 
-Run the test suite:
-
 ```bash
 vendor/bin/phpunit
 ```
 
-The package includes 56+ tests with 100% coverage of critical paths.
+The tests run on Laravel 10, 11, 12 and 13. The callback tests use answers in the shape the bank's test system returned in December 2026.
 
-## Security
+## Upgrading from 1.x
 
-- ✅ All sensitive data is masked in logs
-- ✅ Token caching with automatic expiration
-- ✅ Signature validation for callbacks (configurable)
-- ✅ CSRF protection (disabled only for callback route)
-- ✅ Input validation on all endpoints
-- ✅ Type-safe enums prevent invalid values
-- ✅ No sensitive data stored unencrypted
+1. Compare the amount in your `EpayPaymentSucceeded` listener, as shown in [Handle Payment Callbacks](#handle-payment-callbacks).
+2. `paymentData` now holds the bank's transaction. `invoiceId`, `amount`, `currency`, `cardMask`, `reference` and `reasonCode` keep their names. `code` is gone, and `cardId` is now `cardID`.
+3. If you published `config/epay.php`, copy the new `test_base` and `test_api_base` addresses. The old test login address no longer works. Production addresses are unchanged.
+4. If you use the invoice or status endpoints, set `api_middleware`.
+5. If you published the script, publish it again: `php artisan vendor:publish --tag=epay-assets --force`.
+6. If any order was marked as paid by version 1, compare it with your bank statement.
 
 ## Documentation
 
-- **Full Documentation:** See [DEVELOPMENT.md](DEVELOPMENT.md)
-- **ePay Official Docs:** https://epayment.kz/en-US/docs
-- **Test Results:** See [tests/TEST_RESULTS.md](tests/TEST_RESULTS.md)
+- [ePay documentation](https://epayment.kz/en-US/docs)
 
 ## License
 
@@ -352,42 +351,14 @@ MIT License - see [LICENSE](LICENSE) file for details.
 
 ## Support
 
-- **GitHub Issues:** [Create an issue](https://github.com/nawrasbukhari/laravel-epay/issues)
-- **Documentation:** [DEVELOPMENT.md](DEVELOPMENT.md)
-- **ePay Support:** https://epayment.kz
+- [Report a problem](https://github.com/NawrasBukhari/laravel-epay/issues)
+- Security problems: please write to nawras@nbukhari.dev instead of opening an issue
+- Made by [Nawras Al Bukhari](https://nbukhari.dev)
 
 ## Contributing
 
-Contributions are welcome! Please ensure:
-
-1. All tests pass (`vendor/bin/phpunit`)
-2. Code follows PSR-12 standards
-3. Strict types are used (`declare(strict_types=1)`)
-4. Enums are used for constants
-5. All new features include tests
+Pull requests are welcome. Please include a test and make sure `vendor/bin/phpunit` passes.
 
 ## Changelog
 
-### Version 1.0.0
-
-**Initial Release**
-
-- ✅ Complete ePayment.kz integration
-- ✅ OAuth2 token management with caching
-- ✅ Invoice Link API support
-- ✅ Payment Widget integration
-- ✅ Transaction status checking
-- ✅ Callback handling with events
-- ✅ Type-safe enums (PaymentStatus, Currency, Language, Environment, ResultCode)
-- ✅ Strict typing throughout
-- ✅ 100% test coverage (56+ tests)
-- ✅ Comprehensive documentation
-
----
-
-Made with ❤️ for the Laravel community
-
-**Package:** `nawrasbukhari/laravel-epay`  
-**Version:** 1.0.0  
-**Laravel:** 10.x, 11.x, 12.x  
-**PHP:** 8.1+
+See [CHANGELOG.md](CHANGELOG.md).

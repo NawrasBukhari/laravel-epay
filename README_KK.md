@@ -1,30 +1,26 @@
 # Laravel ePay Пакеті
 
-[![Соңғы нұсқа](https://img.shields.io/badge/нұсқа-1.0.0-blue.svg)](https://packagist.org/packages/nawrasbukhari/laravel-epay)
-[![Laravel](https://img.shields.io/badge/Laravel-10.x%20%7C%2011.x%20%7C%2012.x-red.svg)](https://laravel.com)
-[![PHP](https://img.shields.io/badge/PHP-8.1%2B-blue.svg)](https://php.net)
-[![Тесттер](https://img.shields.io/badge/тесттер-100%25%20өтеді-brightgreen.svg)](https://github.com/nawrasbukhari/laravel-epay)
+[![Packagist](https://img.shields.io/packagist/v/nawrasbukhari/laravel-epay)](https://packagist.org/packages/nawrasbukhari/laravel-epay)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Laravel қосымшаларыңызға [ePayment.kz](https://epayment.kz) төлем шлюзіні интеграциялауға арналған кешенді, өндіріске дайын Laravel пакеті. Қатаң типтеу, enum'дар және 100% тест қамтуымен құрылған.
+[English](README.md) | [Русский](README_RU.md) | [Қазақша](README_KK.md)
+
+Laravel-де Halyk Bank ePay ([epayment.kz](https://epayment.kz)) арқылы төлем қабылдау. Әрбір төлем хабарламасы алдымен банкте тексеріледі, содан кейін ғана қосымшаңызға жетеді.
+
+> **1-нұсқаны қолданасыз ба?** Қазір жаңартыңыз. 1-нұсқа хабарламаларды тексерусіз қабылдаған, сондықтан кез келген адам тапсырысты төленген деп белгілей алатын. [1.x нұсқасынан жаңарту](#1x-нұсқасынан-жаңарту) бөлімін қараңыз.
 
 ## Мүмкіндіктер
 
-- ✅ **OAuth2 токендерді басқару** - Токендерді автоматты алу, кешке салу және жаңарту
-- ✅ **Төлем сілтемесін жасау API** - Толық типтеумен API арқылы төлем сілтемелерін жасау
-- ✅ **Төлем виджеты** - Оқиғаларды өңдеумен JavaScript виджет интеграциясы
-- ✅ **Транзакция статусы** - Нақты уақытта төлем статусын тексеру
-- ✅ **Колбэктерді өңдеу** - Қолтаңба тексеруімен қауіпсіз webhook өңдеу
-- ✅ **Laravel оқиғалары** - Төлем колбэктері үшін оқиғаға негізделген архитектура
-- ✅ **Blade компоненттері** - Пайдалануға дайын төлем батырмалары
-- ✅ **Тип қауіпсіздігі** - Код бойынша қатаң типтеу және PHP 8.1+ enum'дары
-- ✅ **Тест және өндіріс орталары** - Орталарды оңай ауыстыру
-- ✅ **Кешенді тесттер** - 56+ тестпен 100% қамту
-- ✅ **PSR-12 сәйкестігі** - Таза, қолдауға болатын, өндіріске дайын код
+- **Тексерілген төлемдер**: хабарлама тек қай шотты тексеру керегін айтады; статус пен сома банктен келеді
+- **Төлем сілтемелері** банктің Invoice Link API арқылы
+- **Төлем батырмасы**: банктің төлем виджетін ашатын Blade компоненті
+- **Laravel оқиғалары**: төленген, сәтсіз, күтудегі және қайтарылған төлемдер үшін
+- **Тест және өндірістік** орталар, токендер кэштеледі
 
 ## Талаптар
 
 - PHP ^8.1
-- Laravel ^10.0 | ^11.0 | ^12.0
+- Laravel 10, 11, 12, 13
 - Composer
 
 ## Орнату
@@ -115,35 +111,35 @@ return redirect($invoice['invoice_url']);
 />
 ```
 
+Скриптті бір рет `php artisan vendor:publish --tag=epay-assets` командасымен жариялап, шаблоныңызда `</body>` алдына `@stack('scripts')` қосыңыз.
+
 ### Төлем колбэктерін өңдеу
+
+Оқиғаны тыңдап, оны өз тапсырысыңызбен салыстырыңыз. Соманы тексеру міндетті: төлем батырмасы сатып алушының браузерінде жұмыс істейді, сондықтан ол төлемге дейін соманы өзгерте алады.
 
 ```php
 use NawrasBukhari\Epay\Events\EpayPaymentSucceeded;
-use NawrasBukhari\Epay\Events\EpayPaymentFailed;
 
-// EventServiceProvider немесе арнайы тыңдаушыда
-Event::listen(EpayPaymentSucceeded::class, function ($event) {
-    $paymentData = $event->paymentData;
-    
-    // Тапсырыс статусын жаңарту
-    Order::where('invoice_id', $paymentData['invoiceId'])
-        ->update(['status' => 'paid']);
-    
-    // Растау email жіберу
-    Mail::to($paymentData['email'] ?? null)
-        ->send(new PaymentConfirmation($paymentData));
-});
+Event::listen(EpayPaymentSucceeded::class, function (EpayPaymentSucceeded $event) {
+    $payment = $event->paymentData;
 
-Event::listen(EpayPaymentFailed::class, function ($event) {
-    $paymentData = $event->paymentData;
-    
-    // Қателікті журналға тіркеу
-    Log::warning('Төлем өтпеді', $paymentData);
-    
-    // Пайдаланушыны хабарлау
-    // ...
+    $order = Order::where('invoice_id', $payment['invoiceId'])
+        ->where('status', '!=', 'paid')
+        ->first();
+
+    if (! $order || (float) $order->total !== (float) $payment['amount'] || $payment['currency'] !== 'KZT') {
+        Log::warning('Payment does not match an open order', ['invoice' => $payment['invoiceId']]);
+
+        return;
+    }
+
+    $order->update(['status' => 'paid']);
 });
 ```
+
+Банк бір хабарламаны бірнеше рет жібере алады, сондықтан оны қайта өңдеу зиян келтірмеуі керек.
+
+Банкке қосылу мүмкін болмаса, оқиға жіберілмейді, ал колбэк `503` деп жауап береді. Сенімділік үшін төленбеген тапсырыстарды жоспарланған тапсырмада `checkTransactionStatus()` арқылы тексеріңіз.
 
 ## API Анықтамасы
 
@@ -279,24 +275,32 @@ $request = new WidgetRequest(
 
 ## Маршруттар
 
-Пакет келесі маршруттарды автоматты түрде тіркейді:
+Әрқашан қолжетімді:
 
-- `POST /epay/callback` - Webhook endpoint (CSRF өшірілген)
-- `GET /epay/success` - Сәтті редирект беті
-- `GET /epay/failure` - Қате редирект беті
-- `POST /epay/api/invoice` - Төлем сілтемесін жасау
-- `GET /epay/api/invoice/status` - Есеп статусын тексеру
-- `GET /epay/api/transaction/status` - Транзакция статусын тексеру
-- `POST /epay/api/widget/config` - Виджет конфигурациясын алу
+- `POST /epay/callback`: банктен келетін хабарламалар
+- `GET /epay/success` және `GET /epay/failure`: сатып алушыға арналған беттер. Олар төлемді растамайды.
+- `POST /epay/api/widget/config`: төлем батырмасы қолданады
+
+Бұл маршруттар шот жасайды және сатып алушылардың аты-жөнін, телефонын, email-ін қайтарады, сондықтан олар `config/epay.php` файлында кімге рұқсат екенін көрсеткеннен кейін ғана пайда болады:
+
+- `POST /epay/api/invoice`
+- `GET /epay/api/invoice/status`
+- `GET /epay/api/transaction/status`
+
+```php
+'api_middleware' => ['web', 'auth', 'can:manage-payments'],
+```
 
 ## Оқиғалар
 
-Пакет келесі Laravel оқиғаларын жібереді:
+| Оқиға | Банк не дейді |
+| --- | --- |
+| `EpayPaymentSucceeded` | `CHARGE`: ақша алынды |
+| `EpayPaymentPending` | `AUTH`: ақша бұғатталған, оны алуды әлі растау керек. Сондай-ақ пакетке белгісіз кез келген статус. |
+| `EpayPaymentFailed` | Төлем қабылданбады, болдырылмады немесе жоқ |
+| `EpayPaymentRefunded` | `REFUND` |
 
-- `EpayPaymentSucceeded` - Төлем сәтті аяқталды
-- `EpayPaymentFailed` - Төлем өтпеді
-- `EpayPaymentPending` - Төлем күтуде
-- `EpayPaymentRefunded` - Төлем қайтарылды
+`$event->paymentData` банк транзакциясын және `invoiceId` өрісін қамтиды.
 
 ## Тест деректері
 
@@ -322,29 +326,24 @@ $request = new WidgetRequest(
 
 ## Тестілеу
 
-Тест жиынтығын іске қосу:
-
 ```bash
 vendor/bin/phpunit
 ```
 
-Пакет маңызды жолдардың 100% қамтуымен 56+ тестті қамтиды.
+Тесттер Laravel 10, 11, 12 және 13 нұсқаларында өтеді. Колбэк тесттері банктің тест жүйесі 2026 жылғы желтоқсанда қайтарған жауаптар үлгісін қолданады.
 
-## Қауіпсіздік
+## 1.x нұсқасынан жаңарту
 
-- ✅ Барлық сезімтал деректер журналдарда маскирленген
-- ✅ Автоматты мерзімі өткен токендерді кешке салу
-- ✅ Колбэктер үшін қолтаңба тексеруі (бапталады)
-- ✅ CSRF қорғанысы (колбэк маршруты үшін ғана өшірілген)
-- ✅ Барлық endpoint'тарда кіріс деректерін тексеру
-- ✅ Тип қауіпсіз enum'дар рұқсат етілмеген мәндерді болдырмайды
-- ✅ Сезімтал деректер шифрланбаған түрде сақталмайды
+1. `EpayPaymentSucceeded` тыңдаушысында соманы [Төлем колбэктерін өңдеу](#төлем-колбэктерін-өңдеу) бөлімінде көрсетілгендей салыстырыңыз.
+2. `paymentData` енді банк транзакциясын қамтиды. `invoiceId`, `amount`, `currency`, `cardMask`, `reference` және `reasonCode` атаулары өзгерген жоқ. `code` өрісі жоқ, ал `cardId` енді `cardID` деп аталады.
+3. `config/epay.php` файлын жариялаған болсаңыз, жаңа `test_base` және `test_api_base` мекенжайларын көшіріңіз. Ескі тест кіру мекенжайы енді жұмыс істемейді. Өндірістік мекенжайлар өзгерген жоқ.
+4. Шот немесе статус маршруттарын қолдансаңыз, `api_middleware` мәнін орнатыңыз.
+5. Скриптті жариялаған болсаңыз, қайта жариялаңыз: `php artisan vendor:publish --tag=epay-assets --force`.
+6. 1-нұсқа тапсырыстарды төленген деп белгілеген болса, оларды банк үзіндісімен салыстырыңыз.
 
 ## Құжаттама
 
-- **Толық құжаттама:** [DEVELOPMENT.md](DEVELOPMENT.md) қараңыз
-- **ePay ресми құжаттамасы:** https://epayment.kz/en-US/docs
-- **Тест нәтижелері:** [tests/TEST_RESULTS.md](tests/TEST_RESULTS.md) қараңыз
+- [ePay құжаттамасы](https://epayment.kz/docs)
 
 ## Лицензия
 
@@ -352,43 +351,14 @@ MIT License - мәліметтер үшін [LICENSE](LICENSE) файлын қа
 
 ## Қолдау
 
-- **GitHub Issues:** [Issue жасау](https://github.com/nawrasbukhari/laravel-epay/issues)
-- **Құжаттама:** [DEVELOPMENT.md](DEVELOPMENT.md)
-- **ePay қолдауы:** https://epayment.kz
+- [Мәселе туралы хабарлау](https://github.com/NawrasBukhari/laravel-epay/issues)
+- Осалдықтар туралы ашық хабарлама жасамай, nawras@nbukhari.dev мекенжайына жазыңыз
+- Авторы: [Nawras Al Bukhari](https://nbukhari.dev)
 
 ## Үлес қосу
 
-Үлес қосу қарсы алынбайды! Келесілерді қамтамасыз етіңіз:
-
-1. Барлық тесттер өтеді (`vendor/bin/phpunit`)
-2. Код PSR-12 стандарттарына сәйкес келеді
-3. Қатаң типтеу пайдаланылады (`declare(strict_types=1)`)
-4. Константалар үшін enum'дар пайдаланылады
-5. Барлық жаңа функциялар тесттерді қамтиды
+Pull request жіберуге болады. Тест қосып, `vendor/bin/phpunit` өтетініне көз жеткізіңіз.
 
 ## Өзгерістер тарихы
 
-### 1.0.0 нұсқасы
-
-**Алғашқы шығарылым**
-
-- ✅ ePayment.kz-мен толық интеграция
-- ✅ Кешпен OAuth2 токендерді басқару
-- ✅ Төлем сілтемелерін жасау API қолдауы
-- ✅ Төлем виджеты интеграциясы
-- ✅ Транзакция статусын тексеру
-- ✅ Оқиғалармен колбэктерді өңдеу
-- ✅ Тип қауіпсіз enum'дар (PaymentStatus, Currency, Language, Environment, ResultCode)
-- ✅ Код бойынша қатаң типтеу
-- ✅ 100% тест қамтуы (56+ тест)
-- ✅ Кешенді құжаттама
-
----
-
-Laravel қауымдастығы үшін ❤️ арқылы жасалған
-
-**Пакет:** `nawrasbukhari/laravel-epay`  
-**Нұсқа:** 1.0.0  
-**Laravel:** 10.x, 11.x, 12.x  
-**PHP:** 8.1+
-
+[CHANGELOG.md](CHANGELOG.md) қараңыз.

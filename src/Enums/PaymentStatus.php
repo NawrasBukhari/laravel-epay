@@ -36,50 +36,13 @@ enum PaymentStatus: string
 
         $status = strtoupper($status);
 
-        return match ($status) {
-            'CHARGED', 'PAID', 'SUCCESS' => self::PAID,
-            'FAILED', 'ERROR', 'REJECTED' => self::FAILED,
-            'CANCELED', 'CANCELLED' => self::CANCELED,
-            'REFUND' => self::REFUNDED,
-            default => self::PENDING,
-        };
-    }
-
-    /**
-     * Get status from reason code.
-     *
-     * @param string|int|null $reasonCode
-     * @return self
-     */
-    public static function fromReasonCode(string|int|null $reasonCode): self
-    {
-        if ($reasonCode === null) {
-            return self::PENDING;
-        }
-
-        $code = (string) $reasonCode;
-
-        return match ($code) {
-            '0', '00' => self::PAID,
-            default => self::PENDING,
-        };
-    }
-
-    /**
-     * Get status from code field.
-     *
-     * @param string|null $code
-     * @return self
-     */
-    public static function fromCode(?string $code): self
-    {
-        if ($code === null) {
-            return self::PENDING;
-        }
-
-        return match (strtolower($code)) {
-            'ok' => self::PAID,
-            'error' => self::FAILED,
+        // Only what the bank is known to call "paid" is paid. Anything new stays pending,
+        // and so does AUTH: that money is held until the shop captures it.
+        return match (true) {
+            in_array($status, ['CHARGE', 'CHARGED', 'PAID', 'SUCCESS'], true) => self::PAID,
+            in_array($status, ['FAILED', 'ERROR', 'REJECT', 'REJECTED'], true) => self::FAILED,
+            in_array($status, ['REFUND', 'REFUNDED'], true) => self::REFUNDED,
+            str_starts_with($status, 'CANCEL') => self::CANCELED,
             default => self::PENDING,
         };
     }

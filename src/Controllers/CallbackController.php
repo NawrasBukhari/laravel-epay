@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace NawrasBukhari\Epay\Controllers;
 
-use Illuminate\Http\Request;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use NawrasBukhari\Epay\Enums\PaymentStatus;
+use NawrasBukhari\Epay\Enums\ResultCode;
 use NawrasBukhari\Epay\Events\EpayPaymentFailed;
 use NawrasBukhari\Epay\Events\EpayPaymentPending;
 use NawrasBukhari\Epay\Events\EpayPaymentRefunded;
@@ -17,191 +19,101 @@ use NawrasBukhari\Epay\Services\PaymentService;
 
 class CallbackController
 {
-    protected array $config;
-    protected PaymentService $paymentService;
-
-    public function __construct(PaymentService $paymentService)
+    public function __construct(protected PaymentService $paymentService)
     {
-        $this->config = config('epay');
-        $this->paymentService = $paymentService;
     }
 
     /**
-     * Handle payment callback from ePay.
+     * Handle a payment notification.
      *
-     * @param Request $request
-     * @return JsonResponse
+     * Anyone can post to this address, so the request only says which invoice to look up.
+     * The status, the amount and everything else in the event come from the bank.
      */
     public function callback(Request $request): JsonResponse
     {
+        $invoiceId = $request->input('invoiceId');
+
+        if (!is_scalar($invoiceId) || !preg_match('/^\d{6,15}$/D', (string) $invoiceId)) {
+            return $this->answer('Invalid invoiceId', 422);
+        }
+
+        $invoiceId = (string) $invoiceId;
+
         try {
-            $data = $request->all();
+            $transaction = $this->findTransaction($invoiceId);
 
-            if ($this->config['log_requests']) {
-                Log::info('ePay: Received callback', [
-                    'data' => $this->maskSensitiveData($data),
+            if ((string) ($transaction['invoiceID'] ?? '') !== $invoiceId) {
+                throw EpayException::apiError('The bank answered about another invoice');
+            }
+
+            $status = $this->paymentService->normalizeStatus($transaction);
+        } catch (EpayException $e) {
+            $rejected = $e->getCode() === (int) ResultCode::REJECT->value;
+            $neverPaid = $e->getCode() === (int) ResultCode::INVOICE_NOT_FOUND->value
+                && $request->input('code') === 'error';
+
+            if (!$rejected && !$neverPaid) {
+                Log::warning('ePay: Callback could not be confirmed with the bank', [
+                    'invoice_id' => $invoiceId,
+                    'error' => $e->getMessage(),
                 ]);
+
+                return $this->answer('Payment could not be confirmed', 503);
             }
 
-            // Validate signature if enabled
-            if ($this->config['validate_signature']) {
-                $this->validateSignature($request, $data);
-            }
-
-            // Determine payment status
-            $status = $this->determineStatus($data);
-
-            // Dispatch appropriate event
-            $this->dispatchEvent($status, $data);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Callback processed',
-            ]);
-        } catch (\Exception $e) {
-            Log::error('ePay: Callback processing failed', [
-                'error' => $e->getMessage(),
-                'data' => $request->all(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Callback processing failed',
-            ], 500);
+            $transaction = ['reason' => $e->getMessage()];
+            $status = PaymentStatus::FAILED;
         }
+
+        $data = ['invoiceId' => $invoiceId] + $transaction;
+
+        event(match ($status) {
+            PaymentStatus::PAID => new EpayPaymentSucceeded($data),
+            PaymentStatus::FAILED, PaymentStatus::CANCELED => new EpayPaymentFailed($data),
+            PaymentStatus::REFUNDED => new EpayPaymentRefunded($data),
+            PaymentStatus::PENDING => new EpayPaymentPending($data),
+        });
+
+        return $this->answer('Callback processed');
     }
 
     /**
-     * Handle success redirect.
-     *
-     * @param Request $request
-     * @return \Illuminate\View\View|\Illuminate\Contracts\View\Factory
+     * Success page. It shows what the address says and proves nothing about the payment.
      */
-    public function success(Request $request)
+    public function success(Request $request): View
     {
-        $data = $request->all();
-
-        if ($this->config['log_requests']) {
-            Log::info('ePay: Success redirect', ['data' => $this->maskSensitiveData($data)]);
-        }
-
-        return view('epay::success', compact('data'));
+        return view('epay::success', ['data' => $request->all()]);
     }
 
     /**
-     * Handle failure redirect.
-     *
-     * @param Request $request
-     * @return \Illuminate\View\View|\Illuminate\Contracts\View\Factory
+     * Failure page.
      */
-    public function failure(Request $request)
+    public function failure(Request $request): View
     {
-        $data = $request->all();
-
-        if ($this->config['log_requests']) {
-            Log::info('ePay: Failure redirect', ['data' => $this->maskSensitiveData($data)]);
-        }
-
-        return view('epay::failure', compact('data'));
+        return view('epay::failure', ['data' => $request->all()]);
     }
 
     /**
-     * Validate callback signature.
+     * Ask the bank, and ask again if it has not recorded the payment yet.
      *
-     * @param Request $request
-     * @param array<string, mixed> $data
-     * @return void
+     * @return array<string, mixed>
      * @throws EpayException
      */
-    protected function validateSignature(Request $request, array $data): void
+    protected function findTransaction(string $invoiceId): array
     {
-        // Note: ePay documentation may specify signature validation method
-        // This is a placeholder - adjust based on actual ePay requirements
-        // Common methods: HMAC-SHA256, RSA signature, etc.
-        
-        // For now, we'll validate that required fields are present
-        $required = ['invoiceId', 'amount'];
-        
-        foreach ($required as $field) {
-            if (!isset($data[$field])) {
-                throw EpayException::invalidSignature();
-            }
-        }
+        return retry(
+            max(1, (int) config('epay.retry_times')),
+            fn (): array => $this->paymentService->checkTransactionStatus($invoiceId)['transaction'] ?? [],
+            (int) config('epay.retry_delay'),
+            fn (\Throwable $e): bool => in_array($e->getCode(), [
+                (int) ResultCode::INVOICE_NOT_FOUND->value,
+                (int) ResultCode::TRY_AGAIN_LATER->value,
+            ], true),
+        );
     }
 
-    /**
-     * Determine payment status from callback data.
-     *
-     * @param array<string, mixed> $data
-     * @return PaymentStatus
-     */
-    protected function determineStatus(array $data): PaymentStatus
+    protected function answer(string $message, int $status = 200): JsonResponse
     {
-        // Try statusName first (for refunds)
-        if (isset($data['statusName'])) {
-            $statusName = strtoupper($data['statusName']);
-            if ($statusName === 'REFUND') {
-                return PaymentStatus::REFUNDED;
-            }
-        }
-
-        // Try code field
-        if (isset($data['code'])) {
-            $status = PaymentStatus::fromCode($data['code']);
-            if ($status !== PaymentStatus::PENDING) {
-                return $status;
-            }
-        }
-
-        // Try reasonCode
-        if (isset($data['reasonCode'])) {
-            $status = PaymentStatus::fromReasonCode($data['reasonCode']);
-            if ($status !== PaymentStatus::PENDING) {
-                return $status;
-            }
-        }
-
-        // Try status field
-        if (isset($data['status'])) {
-            return PaymentStatus::fromEpayStatus($data['status']);
-        }
-
-        return PaymentStatus::PENDING;
-    }
-
-    /**
-     * Dispatch appropriate event based on status.
-     *
-     * @param PaymentStatus $status
-     * @param array<string, mixed> $data
-     * @return void
-     */
-    protected function dispatchEvent(PaymentStatus $status, array $data): void
-    {
-        match ($status) {
-            PaymentStatus::PAID => event(new EpayPaymentSucceeded($data)),
-            PaymentStatus::FAILED => event(new EpayPaymentFailed($data)),
-            PaymentStatus::REFUNDED => event(new EpayPaymentRefunded($data)),
-            default => event(new EpayPaymentPending($data)),
-        };
-    }
-
-    /**
-     * Mask sensitive data for logging.
-     *
-     * @param array<string, mixed> $data
-     * @return array<string, mixed>
-     */
-    protected function maskSensitiveData(array $data): array
-    {
-        $sensitive = ['cardMask', 'cardId', 'reference', 'approvalCode'];
-        
-        foreach ($sensitive as $key) {
-            if (isset($data[$key])) {
-                $data[$key] = str_repeat('*', min(strlen((string) $data[$key]), 8));
-            }
-        }
-        
-        return $data;
+        return response()->json(['success' => $status === 200, 'message' => $message], $status);
     }
 }

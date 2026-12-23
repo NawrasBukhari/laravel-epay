@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use NawrasBukhari\Epay\DTOs\InvoiceRequest;
 use NawrasBukhari\Epay\DTOs\WidgetRequest;
+use NawrasBukhari\Epay\Enums\Currency;
 use NawrasBukhari\Epay\Enums\Environment;
 use NawrasBukhari\Epay\Enums\PaymentStatus;
 use NawrasBukhari\Epay\Enums\ResultCode;
@@ -43,7 +44,7 @@ class PaymentService
         if ($this->config['log_requests']) {
             Log::info('ePay: Creating invoice link', [
                 'url' => $url,
-                'payload' => $payload,
+                'invoice_id' => $request->invoiceId,
             ]);
         }
 
@@ -56,7 +57,7 @@ class PaymentService
             if ($this->config['log_responses']) {
                 Log::info('ePay: Invoice link response', [
                     'status' => $response->status(),
-                    'body' => $response->json(),
+                    'invoice_id' => $request->invoiceId,
                 ]);
             }
 
@@ -136,7 +137,7 @@ class PaymentService
             if ($this->config['log_responses']) {
                 Log::info('ePay: Invoice link status response', [
                     'status' => $response->status(),
-                    'body' => $response->json(),
+                    'invoice_id' => $invoiceId,
                 ]);
             }
 
@@ -264,9 +265,12 @@ class PaymentService
                 ->get($url);
 
             if ($this->config['log_responses']) {
+                // The answer carries the customer's name, phone and email, so only the outcome is logged.
                 Log::info('ePay: Transaction status response', [
                     'status' => $response->status(),
-                    'body' => $response->json(),
+                    'invoice_id' => $invoiceId,
+                    'result_code' => $response->json('resultCode'),
+                    'status_name' => $response->json('transaction.statusName'),
                 ]);
             }
 
@@ -310,30 +314,8 @@ class PaymentService
      */
     public function normalizeStatus(array $transaction): PaymentStatus
     {
-        // Try statusName first (for refunds)
-        if (isset($transaction['statusName'])) {
-            $statusName = strtoupper($transaction['statusName']);
-            if ($statusName === 'REFUND') {
-                return PaymentStatus::REFUNDED;
-            }
-        }
-
-        // Try status field
-        if (isset($transaction['status'])) {
-            return PaymentStatus::fromEpayStatus($transaction['status']);
-        }
-
-        // Try reasonCode
-        if (isset($transaction['reasonCode'])) {
-            return PaymentStatus::fromReasonCode($transaction['reasonCode']);
-        }
-
-        // Try code field
-        if (isset($transaction['code'])) {
-            return PaymentStatus::fromCode($transaction['code']);
-        }
-
-        return PaymentStatus::PENDING;
+        // reasonCode is not a status: the bank sends 0 for cancelled payments and card checks too.
+        return PaymentStatus::fromEpayStatus((string) ($transaction['statusName'] ?? $transaction['status'] ?? ''));
     }
 
     /**
@@ -360,7 +342,7 @@ class PaymentService
         } catch (\Exception $e) {
             Log::warning('ePay: Failed to store invoice in database', [
                 'error' => $e->getMessage(),
-                'invoice_data' => $invoiceData,
+                'invoice_id' => $invoiceData['invoice_id'] ?? null,
             ]);
         }
     }

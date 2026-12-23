@@ -66,7 +66,7 @@
             <p><strong>Invoice ID:</strong> {{ $data['invoiceId'] }}</p>
         @endif
         @if(isset($data['amount']))
-            <p><strong>Amount:</strong> {{ number_format($data['amount'], 2) }} {{ $data['currency'] ?? 'KZT' }}</p>
+            <p><strong>Amount:</strong> {{ number_format((float) $data['amount'], 2) }} {{ $data['currency'] ?? 'KZT' }}</p>
         @endif
         <a href="/" class="button">Return to Home</a>
     </div>

@@ -9,10 +9,11 @@ use NawrasBukhari\Epay\DTOs\WidgetRequest;
 use NawrasBukhari\Epay\Enums\Currency;
 use NawrasBukhari\Epay\Enums\Language;
 use NawrasBukhari\Epay\Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
 
 class DTOsTest extends TestCase
 {
-    /** @test */
+    #[Test]
     public function invoice_request_can_be_converted_to_array()
     {
         $request = new InvoiceRequest(
@@ -51,7 +52,7 @@ class DTOsTest extends TestCase
         $this->assertEquals('https://example.com/fail', $array['failure_back_link']);
     }
 
-    /** @test */
+    #[Test]
     public function invoice_request_handles_optional_fields()
     {
         $request = new InvoiceRequest(
@@ -74,7 +75,7 @@ class DTOsTest extends TestCase
         $this->assertArrayNotHasKey('failure_back_link', $array);
     }
 
-    /** @test */
+    #[Test]
     public function widget_request_can_be_converted_to_array()
     {
         $auth = [
@@ -119,7 +120,7 @@ class DTOsTest extends TestCase
         $this->assertEquals($auth, $array['auth']);
     }
 
-    /** @test */
+    #[Test]
     public function widget_request_handles_optional_fields()
     {
         $auth = ['access_token' => 'test-token'];

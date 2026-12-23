@@ -36,10 +36,17 @@ class WidgetController
         try {
             $request->validate([
                 'invoice_id' => 'required|string|min:6|max:15',
+                'invoice_id_alt' => 'nullable|string',
                 'amount' => 'required|numeric|min:0.01',
                 'description' => 'nullable|string|max:125',
                 'account_id' => 'nullable|string',
                 'name' => 'nullable|string',
+                'data' => 'nullable|string',
+                'currency' => 'nullable|string',
+                'back_link' => 'nullable|string',
+                'failure_back_link' => 'nullable|string',
+                'post_link' => 'nullable|string',
+                'failure_post_link' => 'nullable|string',
                 'language' => 'nullable|in:rus,kaz,eng,RUS,KAZ,ENG',
             ]);
 
@@ -47,20 +54,20 @@ class WidgetController
             $language = Language::fromString($languageInput);
 
             $widgetRequest = new WidgetRequest(
-                invoiceId: $request->string('invoice_id'),
+                invoiceId: $request->input('invoice_id'),
                 amount: (float) $request->input('amount'),
                 terminal: $this->config['terminal_id'],
-                invoiceIdAlt: $request->input('invoice_id_alt') ? $request->string('invoice_id_alt') : null,
-                backLink: $request->input('back_link') ? $request->string('back_link') : $this->config['success_url'],
-                failureBackLink: $request->input('failure_back_link') ? $request->string('failure_back_link') : $this->config['failure_url'],
-                postLink: $request->input('post_link') ? url($request->string('post_link')) : url($this->config['callback_url']),
-                failurePostLink: $request->input('failure_post_link') ? url($request->string('failure_post_link')) : url($this->config['callback_url']),
+                invoiceIdAlt: $request->input('invoice_id_alt'),
+                backLink: url($request->input('back_link') ?? $this->config['success_url']),
+                failureBackLink: url($request->input('failure_back_link') ?? $this->config['failure_url']),
+                postLink: $request->input('post_link') ? url($request->input('post_link')) : url($this->config['callback_url']),
+                failurePostLink: $request->input('failure_post_link') ? url($request->input('failure_post_link')) : url($this->config['callback_url']),
                 language: $language,
-                description: $request->input('description') ? $request->string('description') : null,
-                accountId: $request->input('account_id') ? $request->string('account_id') : null,
+                description: $request->input('description'),
+                accountId: $request->input('account_id'),
                 currency: Currency::fromString($request->input('currency')),
-                name: $request->input('name') ? $request->string('name') : null,
-                data: $request->input('data') ? $request->string('data') : null,
+                name: $request->input('name'),
+                data: $request->input('data'),
             );
 
             $token = $this->paymentService->getWidgetToken($widgetRequest);
@@ -77,7 +84,7 @@ class WidgetController
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage(),
-            ], $e instanceof EpayException ? $e->getCode() : 500);
+            ], $e instanceof EpayException ? $e->httpStatus() : 500);
         }
     }
 

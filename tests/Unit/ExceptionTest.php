@@ -4,10 +4,11 @@ namespace NawrasBukhari\Epay\Tests\Unit;
 
 use NawrasBukhari\Epay\Exceptions\EpayException;
 use NawrasBukhari\Epay\Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
 
 class ExceptionTest extends TestCase
 {
-    /** @test */
+    #[Test]
     public function it_can_create_api_error_exception()
     {
         $exception = EpayException::apiError('Test error', 400);
@@ -17,7 +18,7 @@ class ExceptionTest extends TestCase
         $this->assertEquals(400, $exception->getCode());
     }
 
-    /** @test */
+    #[Test]
     public function it_can_create_token_error_exception()
     {
         $exception = EpayException::tokenError('Token expired');
@@ -27,7 +28,7 @@ class ExceptionTest extends TestCase
         $this->assertEquals(401, $exception->getCode());
     }
 
-    /** @test */
+    #[Test]
     public function it_can_create_validation_error_exception()
     {
         $exception = EpayException::validationError('Invalid input');
@@ -37,14 +38,12 @@ class ExceptionTest extends TestCase
         $this->assertEquals(422, $exception->getCode());
     }
 
-    /** @test */
-    public function it_can_create_invalid_signature_exception()
+    #[Test]
+    public function a_bank_result_code_is_not_sent_as_an_http_status()
     {
-        $exception = EpayException::invalidSignature();
-
-        $this->assertInstanceOf(EpayException::class, $exception);
-        $this->assertEquals('Invalid callback signature', $exception->getMessage());
-        $this->assertEquals(403, $exception->getCode());
+        $this->assertSame(502, EpayException::apiError('Invoice not found', 102)->httpStatus());
+        $this->assertSame(502, EpayException::apiError('No code')->httpStatus());
+        $this->assertSame(401, EpayException::tokenError('Denied')->httpStatus());
     }
 }
 

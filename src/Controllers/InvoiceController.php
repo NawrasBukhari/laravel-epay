@@ -52,20 +52,20 @@ class InvoiceController
             ]);
 
             $invoiceRequest = new InvoiceRequest(
-                invoiceId: $request->string('invoice_id'),
+                invoiceId: $request->input('invoice_id'),
                 amount: (float) $request->input('amount'),
-                accountId: $request->string('account_id'),
-                description: $request->string('description'),
-                recipientContact: $request->string('recipient_contact'),
-                recipientContactSms: $request->string('recipient_contact_sms'),
-                notifierContactSms: $request->string('notifier_contact_sms'),
+                accountId: $request->input('account_id'),
+                description: $request->input('description'),
+                recipientContact: $request->input('recipient_contact'),
+                recipientContactSms: $request->input('recipient_contact_sms'),
+                notifierContactSms: $request->input('notifier_contact_sms'),
                 currency: Currency::fromString($request->input('currency')),
                 language: Language::fromString($request->input('language')),
-                expirePeriod: $request->string('expire_period', $this->config['default_expire_period']),
-                postLink: $request->input('post_link') ? url($request->string('post_link')) : url($this->config['callback_url']),
-                failurePostLink: $request->input('failure_post_link') ? url($request->string('failure_post_link')) : url($this->config['callback_url']),
-                backLink: $request->input('back_link') ? url($request->string('back_link')) : url($this->config['success_url']),
-                failureBackLink: $request->input('failure_back_link') ? url($request->string('failure_back_link')) : url($this->config['failure_url']),
+                expirePeriod: $request->input('expire_period') ?? $this->config['default_expire_period'],
+                postLink: $request->input('post_link') ? url($request->input('post_link')) : url($this->config['callback_url']),
+                failurePostLink: $request->input('failure_post_link') ? url($request->input('failure_post_link')) : url($this->config['callback_url']),
+                backLink: $request->input('back_link') ? url($request->input('back_link')) : url($this->config['success_url']),
+                failureBackLink: $request->input('failure_back_link') ? url($request->input('failure_back_link')) : url($this->config['failure_url']),
             );
 
             $invoice = $this->paymentService->createInvoiceLink($invoiceRequest);
@@ -81,7 +81,7 @@ class InvoiceController
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage(),
-            ], $e instanceof EpayException ? $e->getCode() : 500);
+            ], $e instanceof EpayException ? $e->httpStatus() : 500);
         }
     }
 
@@ -98,7 +98,7 @@ class InvoiceController
                 'invoice_id' => 'required|string',
             ]);
 
-            $status = $this->paymentService->checkInvoiceLinkStatus($request->string('invoice_id'));
+            $status = $this->paymentService->checkInvoiceLinkStatus($request->input('invoice_id'));
 
             return response()->json([
                 'success' => true,
@@ -110,7 +110,7 @@ class InvoiceController
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage(),
-            ], $e instanceof EpayException ? $e->getCode() : 500);
+            ], $e instanceof EpayException ? $e->httpStatus() : 500);
         }
     }
 
@@ -127,7 +127,7 @@ class InvoiceController
                 'invoice_id' => 'required|string',
             ]);
 
-            $status = $this->paymentService->checkTransactionStatus($request->string('invoice_id'));
+            $status = $this->paymentService->checkTransactionStatus($request->input('invoice_id'));
             $normalizedStatus = $this->paymentService->normalizeStatus($status['transaction'] ?? []);
 
             return response()->json([
@@ -141,7 +141,7 @@ class InvoiceController
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage(),
-            ], $e instanceof EpayException ? $e->getCode() : 500);
+            ], $e instanceof EpayException ? $e->httpStatus() : 500);
         }
     }
 }

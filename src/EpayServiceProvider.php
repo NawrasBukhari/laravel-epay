@@ -2,8 +2,9 @@
 
 namespace NawrasBukhari\Epay;
 
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Facades\Route;
+use NawrasBukhari\Epay\View\Components\EpayButton;
 
 class EpayServiceProvider extends ServiceProvider
 {
@@ -50,12 +51,8 @@ class EpayServiceProvider extends ServiceProvider
         // Load views
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'epay');
 
-        // Register Blade component (Laravel 11+ style)
-        if (method_exists($this, 'loadViewComponentsAs')) {
-            $this->loadViewComponentsAs('epay', [
-                \NawrasBukhari\Epay\View\Components\EpayButton::class,
-            ]);
-        }
+        // <x-epay-button>
+        Blade::component('epay-button', EpayButton::class);
     }
 
     /**

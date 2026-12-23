@@ -61,14 +61,14 @@ return [
     | Base URLs for test and production environments.
     |
     */
-    'test_base' => 'https://testoauth.homebank.kz/epay2',
+    'test_base' => 'https://test-epay-oauth.epayment.kz',
     'prod_base' => 'https://epay-oauth.homebank.kz',
     
-    'test_api_base' => 'https://testepay.homebank.kz/api',
+    'test_api_base' => 'https://test-epay-api.epayment.kz',
     'prod_api_base' => 'https://epay-api.homebank.kz',
     
     'test_widget_js' => 'https://test-epay.epayment.kz/payform/payment-api.js',
-    'prod_widget_js' => 'https://epay.epayment.kz/payform/payment-api.js',
+    'prod_widget_js' => 'https://epay.homebank.kz/payform/payment-api.js',
 
     /*
     |--------------------------------------------------------------------------
@@ -110,11 +110,16 @@ return [
     | Security Settings
     |--------------------------------------------------------------------------
     |
-    | Security and validation settings.
+    | Every callback is confirmed with the bank before an event is sent. That cannot
+    | be turned off.
+    |
+    | The invoice and status endpoints under /epay/api return customer data, so they do
+    | not exist until you say who may use them, for example:
+    | ['web', 'auth', 'can:manage-payments']
     |
     */
-    'validate_signature' => env('EPAY_VALIDATE_SIGNATURE', true),
-    'rate_limit_callback' => env('EPAY_RATE_LIMIT_CALLBACK', 60), // requests per minute
+    'rate_limit_callback' => env('EPAY_RATE_LIMIT_CALLBACK', 300), // requests per minute, per address
+    'api_middleware' => [],
 
     /*
     |--------------------------------------------------------------------------
@@ -144,7 +149,8 @@ return [
     | HTTP Client Settings
     |--------------------------------------------------------------------------
     |
-    | HTTP client timeout and retry settings.
+    | HTTP client timeout, and how often to ask again when the bank has not recorded a
+    | payment yet.
     |
     */
     'timeout' => env('EPAY_TIMEOUT', 30),

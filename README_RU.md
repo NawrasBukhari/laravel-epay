@@ -1,30 +1,26 @@
 # Laravel ePay Пакет
 
-[![Последняя версия](https://img.shields.io/badge/версия-1.0.0-blue.svg)](https://packagist.org/packages/nawrasbukhari/laravel-epay)
-[![Laravel](https://img.shields.io/badge/Laravel-10.x%20%7C%2011.x%20%7C%2012.x-red.svg)](https://laravel.com)
-[![PHP](https://img.shields.io/badge/PHP-8.1%2B-blue.svg)](https://php.net)
-[![Тесты](https://img.shields.io/badge/тесты-100%25%20проходят-brightgreen.svg)](https://github.com/nawrasbukhari/laravel-epay)
+[![Packagist](https://img.shields.io/packagist/v/nawrasbukhari/laravel-epay)](https://packagist.org/packages/nawrasbukhari/laravel-epay)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Комплексный, готовый к продакшену пакет Laravel для интеграции платежного шлюза [ePayment.kz](https://epayment.kz) в ваши Laravel приложения. Построен со строгой типизацией, enum'ами и 100% покрытием тестами.
+[English](README.md) | [Русский](README_RU.md) | [Қазақша](README_KK.md)
+
+Приём платежей через ePay Halyk Bank ([epayment.kz](https://epayment.kz)) в Laravel. Каждое уведомление о платеже проверяется в банке, и только потом о нём узнаёт ваше приложение.
+
+> **Используете версию 1?** Обновитесь сейчас. Версия 1 принимала уведомления без проверки, поэтому любой мог отметить заказ оплаченным. См. [Обновление с 1.x](#обновление-с-1x).
 
 ## Возможности
 
-- ✅ **Управление OAuth2 токенами** - Автоматическое получение, кеширование и обновление токенов
-- ✅ **API для создания ссылок на оплату** - Создание платежных ссылок через API с полной типизацией
-- ✅ **Платежный виджет** - Интеграция JavaScript виджета с обработкой событий
-- ✅ **Статус транзакции** - Проверка статуса платежа в реальном времени
-- ✅ **Обработка колбэков** - Безопасная обработка webhook'ов с проверкой подписи
-- ✅ **События Laravel** - Событийная архитектура для платежных колбэков
-- ✅ **Blade компоненты** - Готовые к использованию кнопки оплаты
-- ✅ **Типобезопасность** - Строгая типизация и enum'ы PHP 8.1+ по всему коду
-- ✅ **Тестовое и продакшен окружения** - Легкое переключение окружений
-- ✅ **Комплексные тесты** - 100% покрытие тестами с 56+ тестами
-- ✅ **Соответствие PSR-12** - Чистый, поддерживаемый, готовый к продакшену код
+- **Проверенные платежи**: уведомление лишь указывает, какой счёт проверить; статус и сумма приходят от банка
+- **Ссылки на оплату** через Invoice Link API банка
+- **Кнопка оплаты**: Blade-компонент, который открывает платёжный виджет банка
+- **События Laravel** для оплаченных, неуспешных, ожидающих и возвращённых платежей
+- **Тестовая и боевая** среды, токены кэшируются
 
 ## Требования
 
 - PHP ^8.1
-- Laravel ^10.0 | ^11.0 | ^12.0
+- Laravel 10, 11, 12, 13
 - Composer
 
 ## Установка
@@ -115,35 +111,35 @@ return redirect($invoice['invoice_url']);
 />
 ```
 
+Один раз опубликуйте скрипт командой `php artisan vendor:publish --tag=epay-assets` и добавьте `@stack('scripts')` перед `</body>` в вашем шаблоне.
+
 ### Обработка платежных колбэков
+
+Слушайте событие и сверяйте его со своим заказом. Проверка суммы обязательна: кнопка оплаты работает в браузере покупателя, и он может изменить сумму до оплаты.
 
 ```php
 use NawrasBukhari\Epay\Events\EpayPaymentSucceeded;
-use NawrasBukhari\Epay\Events\EpayPaymentFailed;
 
-// В вашем EventServiceProvider или выделенном слушателе
-Event::listen(EpayPaymentSucceeded::class, function ($event) {
-    $paymentData = $event->paymentData;
-    
-    // Обновление статуса заказа
-    Order::where('invoice_id', $paymentData['invoiceId'])
-        ->update(['status' => 'paid']);
-    
-    // Отправка подтверждающего email
-    Mail::to($paymentData['email'] ?? null)
-        ->send(new PaymentConfirmation($paymentData));
-});
+Event::listen(EpayPaymentSucceeded::class, function (EpayPaymentSucceeded $event) {
+    $payment = $event->paymentData;
 
-Event::listen(EpayPaymentFailed::class, function ($event) {
-    $paymentData = $event->paymentData;
-    
-    // Логирование ошибки
-    Log::warning('Платеж не прошел', $paymentData);
-    
-    // Уведомление пользователя
-    // ...
+    $order = Order::where('invoice_id', $payment['invoiceId'])
+        ->where('status', '!=', 'paid')
+        ->first();
+
+    if (! $order || (float) $order->total !== (float) $payment['amount'] || $payment['currency'] !== 'KZT') {
+        Log::warning('Payment does not match an open order', ['invoice' => $payment['invoiceId']]);
+
+        return;
+    }
+
+    $order->update(['status' => 'paid']);
 });
 ```
+
+Банк может прислать одно и то же уведомление несколько раз, поэтому повторная обработка не должна ничего ломать.
+
+Если банк недоступен, событие не отправляется, а колбэк отвечает `503`. Для надёжности проверяйте неоплаченные заказы через `checkTransactionStatus()` в задаче по расписанию.
 
 ## Справочник API
 
@@ -279,24 +275,32 @@ $request = new WidgetRequest(
 
 ## Маршруты
 
-Пакет автоматически регистрирует следующие маршруты:
+Доступны всегда:
 
-- `POST /epay/callback` - Endpoint для webhook'ов (CSRF отключен)
-- `GET /epay/success` - Страница успешного редиректа
-- `GET /epay/failure` - Страница редиректа при ошибке
-- `POST /epay/api/invoice` - Создание ссылки на оплату
-- `GET /epay/api/invoice/status` - Проверка статуса счета
-- `GET /epay/api/transaction/status` - Проверка статуса транзакции
-- `POST /epay/api/widget/config` - Получение конфигурации виджета
+- `POST /epay/callback`: уведомления от банка
+- `GET /epay/success` и `GET /epay/failure`: страницы для покупателя. Они не подтверждают оплату.
+- `POST /epay/api/widget/config`: используется кнопкой оплаты
+
+Эти маршруты создают счета и возвращают имена, телефоны и email покупателей, поэтому они появляются только после того, как вы укажете в `config/epay.php`, кому они доступны:
+
+- `POST /epay/api/invoice`
+- `GET /epay/api/invoice/status`
+- `GET /epay/api/transaction/status`
+
+```php
+'api_middleware' => ['web', 'auth', 'can:manage-payments'],
+```
 
 ## События
 
-Пакет отправляет следующие события Laravel:
+| Событие | Что сообщил банк |
+| --- | --- |
+| `EpayPaymentSucceeded` | `CHARGE`: деньги списаны |
+| `EpayPaymentPending` | `AUTH`: деньги заблокированы, списание ещё нужно подтвердить. Также любой неизвестный пакету статус. |
+| `EpayPaymentFailed` | Платёж отклонён, отменён или не существует |
+| `EpayPaymentRefunded` | `REFUND` |
 
-- `EpayPaymentSucceeded` - Платеж успешно завершен
-- `EpayPaymentFailed` - Платеж не прошел
-- `EpayPaymentPending` - Платеж в ожидании
-- `EpayPaymentRefunded` - Платеж был возвращен
+`$event->paymentData` содержит транзакцию банка и поле `invoiceId`.
 
 ## Тестовые учетные данные
 
@@ -322,29 +326,24 @@ $request = new WidgetRequest(
 
 ## Тестирование
 
-Запуск тестового набора:
-
 ```bash
 vendor/bin/phpunit
 ```
 
-Пакет включает 56+ тестов с 100% покрытием критических путей.
+Тесты проходят на Laravel 10, 11, 12 и 13. Тесты колбэков используют ответы в том виде, в каком их вернула тестовая система банка в декабре 2026 года.
 
-## Безопасность
+## Обновление с 1.x
 
-- ✅ Все чувствительные данные маскируются в логах
-- ✅ Кеширование токенов с автоматическим истечением
-- ✅ Проверка подписи для колбэков (настраивается)
-- ✅ Защита от CSRF (отключена только для маршрута колбэка)
-- ✅ Валидация входных данных на всех endpoint'ах
-- ✅ Типобезопасные enum'ы предотвращают недопустимые значения
-- ✅ Чувствительные данные не хранятся в незашифрованном виде
+1. Сравнивайте сумму в слушателе `EpayPaymentSucceeded`, как показано в разделе [Обработка платежных колбэков](#обработка-платежных-колбэков).
+2. `paymentData` теперь содержит транзакцию банка. Поля `invoiceId`, `amount`, `currency`, `cardMask`, `reference` и `reasonCode` сохранили имена. Поля `code` больше нет, а `cardId` теперь называется `cardID`.
+3. Если вы публиковали `config/epay.php`, перенесите новые адреса `test_base` и `test_api_base`. Старый тестовый адрес входа больше не работает. Боевые адреса не изменились.
+4. Если вы используете маршруты счетов или статусов, задайте `api_middleware`.
+5. Если вы публиковали скрипт, опубликуйте его снова: `php artisan vendor:publish --tag=epay-assets --force`.
+6. Если версия 1 отмечала заказы оплаченными, сверьте их с банковской выпиской.
 
 ## Документация
 
-- **Полная документация:** См. [DEVELOPMENT.md](DEVELOPMENT.md)
-- **Официальная документация ePay:** https://epayment.kz/en-US/docs
-- **Результаты тестов:** См. [tests/TEST_RESULTS.md](tests/TEST_RESULTS.md)
+- [Документация ePay](https://epayment.kz/docs)
 
 ## Лицензия
 
@@ -352,43 +351,14 @@ MIT License - см. файл [LICENSE](LICENSE) для деталей.
 
 ## Поддержка
 
-- **GitHub Issues:** [Создать issue](https://github.com/nawrasbukhari/laravel-epay/issues)
-- **Документация:** [DEVELOPMENT.md](DEVELOPMENT.md)
-- **Поддержка ePay:** https://epayment.kz
+- [Сообщить о проблеме](https://github.com/NawrasBukhari/laravel-epay/issues)
+- Об уязвимостях пишите на nawras@nbukhari.dev, не создавая публичное обращение
+- Автор: [Nawras Al Bukhari](https://nbukhari.dev)
 
 ## Вклад в проект
 
-Вклад приветствуется! Пожалуйста, убедитесь:
-
-1. Все тесты проходят (`vendor/bin/phpunit`)
-2. Код соответствует стандартам PSR-12
-3. Используется строгая типизация (`declare(strict_types=1)`)
-4. Enum'ы используются для констант
-5. Все новые функции включают тесты
+Pull request'ы приветствуются. Добавьте тест и убедитесь, что `vendor/bin/phpunit` проходит.
 
 ## История изменений
 
-### Версия 1.0.0
-
-**Первоначальный релиз**
-
-- ✅ Полная интеграция с ePayment.kz
-- ✅ Управление OAuth2 токенами с кешированием
-- ✅ Поддержка API для создания ссылок на оплату
-- ✅ Интеграция платежного виджета
-- ✅ Проверка статуса транзакции
-- ✅ Обработка колбэков с событиями
-- ✅ Типобезопасные enum'ы (PaymentStatus, Currency, Language, Environment, ResultCode)
-- ✅ Строгая типизация по всему коду
-- ✅ 100% покрытие тестами (56+ тестов)
-- ✅ Комплексная документация
-
----
-
-Сделано с ❤️ для сообщества Laravel
-
-**Пакет:** `nawrasbukhari/laravel-epay`  
-**Версия:** 1.0.0  
-**Laravel:** 10.x, 11.x, 12.x  
-**PHP:** 8.1+
-
+См. [CHANGELOG.md](CHANGELOG.md).

@@ -50,6 +50,7 @@ abstract class TestCase extends Orchestra
     protected function defineEnvironment($app): void
     {
         $app['config']->set('database.default', 'testing');
+        $app['config']->set('epay.api_middleware', ['web']);
         $app['config']->set('app.key', 'base64:' . base64_encode('A' . str_repeat('a', 31)));
     }
 }

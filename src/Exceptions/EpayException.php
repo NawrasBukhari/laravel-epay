@@ -55,12 +55,10 @@ class EpayException extends Exception
     }
 
     /**
-     * Create an exception for signature validation errors.
-     *
-     * @return static
+     * An HTTP status to answer with. The bank's own result codes, such as 102, are not HTTP errors.
      */
-    public static function invalidSignature(): self
+    public function httpStatus(): int
     {
-        return new static("Invalid callback signature", 403);
+        return $this->getCode() >= 400 && $this->getCode() < 600 ? $this->getCode() : 502;
     }
 }

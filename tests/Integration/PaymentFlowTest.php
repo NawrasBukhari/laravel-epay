@@ -14,15 +14,16 @@ use NawrasBukhari\Epay\Events\EpayPaymentSucceeded;
 use NawrasBukhari\Epay\Services\PaymentService;
 use NawrasBukhari\Epay\Services\TokenService;
 use NawrasBukhari\Epay\Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
 
 class PaymentFlowTest extends TestCase
 {
-    /** @test */
+    #[Test]
     public function it_can_complete_full_payment_flow()
     {
         // Step 1: Get token
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'test-token',
                 'expires_in' => 7200,
                 'token_type' => 'Bearer',
@@ -36,11 +37,11 @@ class PaymentFlowTest extends TestCase
 
         // Step 2: Create invoice
         Http::fake([
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'id' => 'invoice-id',
                 'invoice_id' => '123456789012',
                 'amount' => 1000,
-                'invoice_url' => 'https://testepay.homebank.kz/pay/123456',
+                'invoice_url' => 'https://test-epay-api.epayment.kz/pay/123456',
                 'status' => 'ACTIVE',
             ], 200),
         ]);
@@ -62,8 +63,17 @@ class PaymentFlowTest extends TestCase
 
         $this->assertArrayHasKey('invoice_url', $invoice);
 
-        // Step 3: Simulate callback
+        // Step 3: The bank calls back, and confirms the payment when asked
         Event::fake();
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake([
+            'test-epay-oauth.epayment.kz/*' => Http::response(['access_token' => 'test-token', 'expires_in' => 7200]),
+            'test-epay-api.epayment.kz/*' => Http::response([
+                'resultCode' => '100',
+                'resultMessage' => 'SUCCESS',
+                'transaction' => ['invoiceID' => '123456789012', 'amount' => 1000, 'statusName' => 'CHARGE'],
+            ]),
+        ]);
 
         $response = $this->postJson('/epay/callback', [
             'invoiceId' => '123456789012',
@@ -76,20 +86,20 @@ class PaymentFlowTest extends TestCase
         Event::assertDispatched(EpayPaymentSucceeded::class);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_check_payment_status_after_callback()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'test-token',
                 'expires_in' => 7200,
             ], 200),
-            'testepay.homebank.kz/*' => Http::response([
+            'test-epay-api.epayment.kz/*' => Http::response([
                 'resultCode' => '100',
                 'resultMessage' => 'SUCCESS',
                 'transaction' => [
                     'invoiceID' => '123456789012',
-                    'statusName' => 'CHARGED',
+                    'statusName' => 'CHARGE',
                     'reasonCode' => '00',
                 ],
             ], 200),

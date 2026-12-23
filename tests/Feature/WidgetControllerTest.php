@@ -6,6 +6,7 @@ use NawrasBukhari\Epay\Services\PaymentService;
 use NawrasBukhari\Epay\Services\TokenService;
 use NawrasBukhari\Epay\Tests\TestCase;
 use Mockery;
+use PHPUnit\Framework\Attributes\Test;
 
 class WidgetControllerTest extends TestCase
 {
@@ -20,7 +21,7 @@ class WidgetControllerTest extends TestCase
         $this->app->instance(TokenService::class, $tokenService);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_widget_config()
     {
         $this->mockServices();
@@ -49,7 +50,7 @@ class WidgetControllerTest extends TestCase
         ]);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_widget_request()
     {
         $response = $this->postJson('/epay/api/widget/config', []);
@@ -61,7 +62,7 @@ class WidgetControllerTest extends TestCase
         ]);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_invoice_id_length()
     {
         $response = $this->postJson('/epay/api/widget/config', [
@@ -73,7 +74,7 @@ class WidgetControllerTest extends TestCase
         $response->assertJsonValidationErrors(['invoice_id']);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_amount_minimum()
     {
         $response = $this->postJson('/epay/api/widget/config', [
@@ -85,7 +86,7 @@ class WidgetControllerTest extends TestCase
         $response->assertJsonValidationErrors(['amount']);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_language_options()
     {
         $this->mockServices();
@@ -102,7 +103,7 @@ class WidgetControllerTest extends TestCase
         $response->assertJsonValidationErrors(['language']);
     }
 
-    /** @test */
+    #[Test]
     public function it_handles_service_exceptions()
     {
         $this->mockServices();

@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Http;
 use NawrasBukhari\Epay\Exceptions\EpayException;
 use NawrasBukhari\Epay\Services\TokenService;
 use NawrasBukhari\Epay\Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
 
 class TokenServiceTest extends TestCase
 {
@@ -19,11 +20,11 @@ class TokenServiceTest extends TestCase
         Cache::flush();
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_oauth2_token()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'test-token',
                 'expires_in' => 7200,
                 'token_type' => 'Bearer',
@@ -38,11 +39,11 @@ class TokenServiceTest extends TestCase
         $this->assertEquals('Bearer', $token['token_type']);
     }
 
-    /** @test */
+    #[Test]
     public function it_caches_token()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'test-token',
                 'expires_in' => 7200,
                 'token_type' => 'Bearer',
@@ -57,11 +58,11 @@ class TokenServiceTest extends TestCase
         $this->assertEquals($token1['access_token'], $token2['access_token']);
     }
 
-    /** @test */
+    #[Test]
     public function it_throws_exception_on_invalid_response()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'error' => 'invalid_client',
             ], 401),
         ]);
@@ -70,11 +71,11 @@ class TokenServiceTest extends TestCase
         $this->tokenService->getToken();
     }
 
-    /** @test */
+    #[Test]
     public function it_throws_exception_when_access_token_missing()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'expires_in' => 7200,
                 'token_type' => 'Bearer',
             ], 200),
@@ -85,11 +86,11 @@ class TokenServiceTest extends TestCase
         $this->tokenService->getToken();
     }
 
-    /** @test */
+    #[Test]
     public function it_can_clear_cached_token()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'test-token',
                 'expires_in' => 7200,
                 'token_type' => 'Bearer',
@@ -105,11 +106,11 @@ class TokenServiceTest extends TestCase
         Http::assertSentCount(2);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_token_with_additional_params()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'test-token',
                 'expires_in' => 7200,
                 'token_type' => 'Bearer',
@@ -130,11 +131,11 @@ class TokenServiceTest extends TestCase
         });
     }
 
-    /** @test */
+    #[Test]
     public function it_uses_different_cache_keys_for_different_params()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'test-token',
                 'expires_in' => 7200,
                 'token_type' => 'Bearer',
@@ -148,7 +149,7 @@ class TokenServiceTest extends TestCase
         Http::assertSentCount(2);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_get_password_token()
     {
         $this->app['config']->set('epay.username', 'test@example.com');
@@ -158,7 +159,7 @@ class TokenServiceTest extends TestCase
         $tokenService = new TokenService();
 
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'password-token',
                 'expires_in' => 900,
                 'refresh_token' => 'refresh-token',
@@ -172,7 +173,7 @@ class TokenServiceTest extends TestCase
         $this->assertEquals('password-token', $token['access_token']);
     }
 
-    /** @test */
+    #[Test]
     public function it_throws_exception_when_password_credentials_missing()
     {
         $this->app['config']->set('epay.username', null);
@@ -186,7 +187,7 @@ class TokenServiceTest extends TestCase
         $tokenService->getPasswordToken();
     }
 
-    /** @test */
+    #[Test]
     public function it_caches_password_token()
     {
         $this->app['config']->set('epay.username', 'test@example.com');
@@ -196,7 +197,7 @@ class TokenServiceTest extends TestCase
         $tokenService = new TokenService();
 
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'password-token',
                 'expires_in' => 900,
                 'token_type' => 'Bearer',
@@ -209,7 +210,7 @@ class TokenServiceTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_clear_password_token()
     {
         $this->app['config']->set('epay.username', 'test@example.com');
@@ -219,7 +220,7 @@ class TokenServiceTest extends TestCase
         $tokenService = new TokenService();
 
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([
+            'test-epay-oauth.epayment.kz/*' => Http::response([
                 'access_token' => 'password-token',
                 'expires_in' => 900,
                 'token_type' => 'Bearer',
@@ -233,18 +234,18 @@ class TokenServiceTest extends TestCase
         Http::assertSentCount(2);
     }
 
-    /** @test */
+    #[Test]
     public function it_handles_network_errors()
     {
         Http::fake([
-            'testoauth.homebank.kz/*' => Http::response([], 500),
+            'test-epay-oauth.epayment.kz/*' => Http::response([], 500),
         ]);
 
         $this->expectException(EpayException::class);
         $this->tokenService->getToken();
     }
 
-    /** @test */
+    #[Test]
     public function it_handles_timeout_errors()
     {
         Http::fake(function () {
@@ -255,7 +256,7 @@ class TokenServiceTest extends TestCase
         $this->tokenService->getToken();
     }
 
-    /** @test */
+    #[Test]
     public function it_uses_production_url_in_prod_environment()
     {
         $this->app['config']->set('epay.env', 'prod');

@@ -7,6 +7,7 @@ use NawrasBukhari\Epay\Services\PaymentService;
 use NawrasBukhari\Epay\Services\TokenService;
 use NawrasBukhari\Epay\Tests\TestCase;
 use Mockery;
+use PHPUnit\Framework\Attributes\Test;
 
 class InvoiceControllerTest extends TestCase
 {
@@ -30,7 +31,7 @@ class InvoiceControllerTest extends TestCase
         $this->app->instance(PaymentService::class, $paymentService);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_create_invoice_via_api()
     {
         $this->mockPaymentService();
@@ -41,7 +42,7 @@ class InvoiceControllerTest extends TestCase
             ->andReturn([
                 'id' => 'invoice-id',
                 'invoice_id' => '123456789012',
-                'invoice_url' => 'https://testepay.homebank.kz/pay/123456',
+                'invoice_url' => 'https://test-epay-api.epayment.kz/pay/123456',
             ]);
 
         $response = $this->postJson('/epay/api/invoice', [
@@ -64,7 +65,7 @@ class InvoiceControllerTest extends TestCase
         ]);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_required_fields()
     {
         $response = $this->postJson('/epay/api/invoice', []);
@@ -80,7 +81,7 @@ class InvoiceControllerTest extends TestCase
         ]);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_invoice_id_format()
     {
         $response = $this->postJson('/epay/api/invoice', [
@@ -96,7 +97,7 @@ class InvoiceControllerTest extends TestCase
         $response->assertJsonValidationErrors(['invoice_id']);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_email_format()
     {
         $response = $this->postJson('/epay/api/invoice', [
@@ -112,7 +113,7 @@ class InvoiceControllerTest extends TestCase
         $response->assertJsonValidationErrors(['recipient_contact']);
     }
 
-    /** @test */
+    #[Test]
     public function it_validates_phone_format()
     {
         $response = $this->postJson('/epay/api/invoice', [
@@ -128,7 +129,7 @@ class InvoiceControllerTest extends TestCase
         $response->assertJsonValidationErrors(['recipient_contact_sms']);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_check_invoice_status()
     {
         $this->mockPaymentService();
@@ -148,7 +149,7 @@ class InvoiceControllerTest extends TestCase
         $response->assertJson(['success' => true]);
     }
 
-    /** @test */
+    #[Test]
     public function it_can_check_transaction_status()
     {
         $this->mockPaymentService();
@@ -180,7 +181,7 @@ class InvoiceControllerTest extends TestCase
         ]);
     }
 
-    /** @test */
+    #[Test]
     public function it_handles_service_exceptions()
     {
         $this->mockPaymentService();
